@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#050816" />
+  <title>كود بوت AR | برمج الروبوت في عالمك</title>
+  <meta name="description" content="كود بوت AR — لعبة تعليمية تفاعلية لتعليم أساسيات البرمجة عبر توجيه روبوت ثلاثي الأبعاد داخل عالم واقع معزز على بطاقة مطبوعة." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1226'/%3E%3Crect x='13' y='25' width='38' height='26' rx='9' fill='%2322d3ee'/%3E%3Ccircle cx='25' cy='38' r='4' fill='%230b1226'/%3E%3Ccircle cx='39' cy='38' r='4' fill='%230b1226'/%3E%3Crect x='30' y='14' width='4' height='12' fill='%23f59e0b'/%3E%3Ccircle cx='32' cy='12' r='4.5' fill='%23f59e0b'/%3E%3C/svg%3E" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              cairo: ['Cairo', 'Tajawal', 'sans-serif'],
+              tajawal: ['Tajawal', 'Cairo', 'sans-serif'],
+            },
+          },
+        },
+      };
+    }
+  </script>
+
+  <!-- Custom styles -->
+  <link rel="stylesheet" href="./css/style.css" />
+
+  <!-- A-Frame must load BEFORE MindAR -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <!-- Lucide icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+
+<body>
+  <div id="app" class="app-shell">
+
+    <!-- ============ 3D / AR SCENE LAYER (LTR isolated) ============ -->
+    <div id="scene-layer" dir="ltr" aria-hidden="true">
+      <!-- 3D Simulator scene -->
+      <div id="sim-pane" class="scene-pane is-active">
+        <a-scene
+          id="sim-scene"
+          embedded
+          loading-screen="enabled: false"
+          vr-mode-ui="enabled: false"
+          device-orientation-permission-ui="enabled: false"
+          renderer="antialias: true; colorManagement: true; physicallyCorrectLights: true"
+          fog="type: exponential; color: #050816; density: 0.022"
+        >
+          <a-sky color="#050816"></a-sky>
+          <a-light type="ambient" color="#93c5fd" intensity="0.55"></a-light>
+          <a-light type="directional" color="#ffffff" intensity="1.15" position="4 8 5"></a-light>
+          <a-light type="point" color="#22d3ee" intensity="0.55" position="-4 3 -4"></a-light>
+          <a-light type="point" color="#a855f7" intensity="0.45" position="4 2.5 4"></a-light>
+
+          <!-- Decorative arena platform -->
+          <a-entity id="sim-platform">
+            <a-cylinder
+              radius="5.6"
+              height="0.12"
+              position="0 -0.24 0"
+              material="color: #0b1226; metalness: 0.4; roughness: 0.55"
+            ></a-cylinder>
+            <a-ring
+              radius-inner="3.72"
+              radius-outer="3.78"
+              position="0 0.01 0"
+              rotation="-90 0 0"
+              material="color: #22d3ee; emissive: #22d3ee; emissiveIntensity: 0.65; opacity: 0.55; transparent: true"
+            ></a-ring>
+            <a-ring
+              radius-inner="4.65"
+              radius-outer="4.68"
+              position="0 -0.16 0"
+              rotation="-90 0 0"
+              material="color: #a855f7; emissive: #a855f7; emissiveIntensity: 0.5; opacity: 0.35; transparent: true"
+            ></a-ring>
+          </a-entity>
+
+          <!-- Arena is built procedurally here -->
+          <a-entity id="sim-root"></a-entity>
+
+          <!-- Simulator camera (orbit component registered in app.js) -->
+          <a-entity id="sim-camera-rig" orbit-camera position="0 7.5 8.6" rotation="-42 0 0">
+            <a-camera
+              id="sim-camera"
+              position="0 0 0"
+              look-controls="enabled: false"
+              wasd-controls="enabled: false"
+              fov="55"
+              near="0.1"
+              far="100"
+            ></a-camera>
+          </a-entity>
+        </a-scene>
+      </div>
+
+      <!-- AR scene (MindAR) -->
+      <div id="ar-pane" class="scene-pane">
+        <a-scene
+          id="ar-scene"
+          embedded
+          mindar-image="imageTargetSrc: ./assets/targets.mind; autoStart: false; maxTrack: 1; showStats: false; uiLoading: no; uiScanning: no; uiError: no;"
+          color-space="sRGB"
+          renderer="antialias: true; alpha: true; colorManagement: true; physicallyCorrectLights: true"
+          loading-screen="enabled: false"
+          vr-mode-ui="enabled: false"
+          device-orientation-permission-ui="enabled: false"
+        >
+          <a-camera position="0 0 0" look-controls="enabled: false" wasd-controls="enabled: false"></a-camera>
+          <a-light type="ambient" color="#ffffff" intensity="0.85"></a-light>
+          <a-light type="directional" color="#ffffff" intensity="1.35" position="1 2 2"></a-light>
+          <a-light type="point" color="#22d3ee" intensity="0.5" position="0.8 0.6 0.8"></a-light>
+
+          <!-- MindAR target anchor; inner root lays the arena flat on the card -->
+          <a-entity id="ar-target" mindar-image-target="targetIndex: 0">
+            <a-entity id="ar-root" rotation="90 0 0" scale="0.155 0.155 0.155"></a-entity>
+          </a-entity>
+        </a-scene>
+      </div>
+    </div>
+
+    <!-- ============ AR SCANNING OVERLAY ============ -->
+    <div id="ar-overlay" class="ar-overlay hidden" dir="rtl" aria-live="polite">
+      <div class="ar-top-badge">
+        <span class="pulse-dot"></span>
+        <span id="ar-status-text">جاري تشغيل الكاميرا...</span>
+      </div>
+      <div id="ar-scan-box" class="ar-scan-box">
+        <span class="scan-corner tl"></span>
+        <span class="scan-corner tr"></span>
+        <span class="scan-corner bl"></span>
+        <span class="scan-corner br"></span>
+        <div class="scan-icon"><i data-lucide="scan-line"></i></div>
+        <div class="scan-beam"></div>
+      </div>
+      <div class="ar-bottom-hint">
+        <i data-lucide="book-open"></i>
+        <span>وجّه الكاميرا نحو <b>بطاقة CodeBot AR</b> المطبوعة — حرّك الجهاز ببطء حتى تستقر الساحة فوق البطاقة</span>
+      </div>
+    </div>
+
+    <!-- ============ AR ONBOARDING (mobile-first entry) ============ -->
+    <div id="ar-intro" class="ar-intro hidden" dir="rtl" role="dialog" aria-modal="true" aria-labelledby="ar-intro-title">
+      <div class="ar-intro-card glass-panel">
+        <div class="intro-aurora" aria-hidden="true"></div>
+
+        <div class="intro-head">
+          <span class="intro-badge"><i data-lucide="sparkles"></i> واقع معزز حقيقي على مكتبك</span>
+          <h2 id="ar-intro-title">شوف الروبوت <span>قدامك في عالمك!</span></h2>
+          <p>كاميرا موبايلك هتصوّر مكانك، وكود بوت هينزل يعيش فوق <b>بطاقة كود بوت</b>: قرّب الموبايل من البطاقة، اتجوّل حواليها، وشوف الساحة والروبوت من كل زاوية وإنت بتلعب.</p>
+        </div>
+
+        <div class="intro-steps" aria-label="خطوات تجربة الواقع المعزز">
+          <div class="intro-step">
+            <span class="step-num">1</span>
+            <span class="step-icon icon-amber"><i data-lucide="printer"></i></span>
+            <strong>اطبع البطاقة</strong>
+            <small>أو اعرضها على شاشة تانية</small>
+          </div>
+          <div class="intro-step">
+            <span class="step-num">2</span>
+            <span class="step-icon icon-cyan"><i data-lucide="scan-line"></i></span>
+            <strong>وجّه الكاميرا</strong>
+            <small>نحو البطاقة على المكتب</small>
+          </div>
+          <div class="intro-step">
+            <span class="step-num">3</span>
+            <span class="step-icon icon-violet"><i data-lucide="bot"></i></span>
+            <strong>برمج واتجوّل</strong>
+            <small>الروبوت يتحرّك قدامك</small>
+          </div>
+        </div>
+
+        <div class="intro-marker-row">
+          <img src="./assets/marker-print.png" alt="بطاقة CodeBot AR المطبوعة" class="intro-marker-thumb" width="54" height="72" loading="lazy" />
+          <div class="intro-marker-text">
+            <strong>بطاقة كود بوت AR</strong>
+            <span>اطبعها بحجم A5 أو أكبر • بدون طيّ أو انعكاس • ثبّتها على المكتب</span>
+          </div>
+          <a href="./assets/marker-print.png" download="CodeBot-AR-Marker.png" class="intro-download-btn" title="تحميل بطاقة الطباعة" aria-label="تحميل بطاقة الطباعة">
+            <i data-lucide="download"></i><span>حمّل البطاقة</span>
+          </a>
+        </div>
+
+        <p id="intro-https-note" class="intro-https-note hidden" role="alert">
+          <i data-lucide="shield-alert"></i>
+          <span>الكاميرا على الموبايل تعمل فقط عبر رابط <b>https</b> آمن. شغّل <code dir="ltr">node server.js</code> وافتح رابط <code dir="ltr">https://…:8443</code> الظاهر في الطرفية (اقبل تحذير الشهادة المحلية مرة واحدة).</span>
+        </p>
+
+        <div class="intro-actions">
+          <button id="intro-start-btn" class="run-btn intro-start-btn" type="button">
+            <i data-lucide="camera"></i>
+            <span>ابدأ تجربة الواقع المعزز</span>
+          </button>
+          <button id="intro-sim-btn" class="ghost-btn intro-sim-btn" type="button">
+            <i data-lucide="box"></i>
+            <span>تجربة المحاكاة 3D بدون كاميرا</span>
+          </button>
+        </div>
+
+        <p class="intro-foot">
+          <i data-lucide="shield-check"></i>
+          <span>الكاميرا تعمل محليًا على جهازك فقط — لا يُرسل أي فيديو إلى أي مكان.</span>
+        </p>
+      </div>
+    </div>
+
+    <!-- ============ BOOT SCREEN ============ -->
+    <div id="boot-screen" class="boot-screen">
+      <div class="boot-logo">
+        <div class="boot-logo-glow"></div>
+        <i data-lucide="bot"></i>
+      </div>
+      <h2>كود بوت <span>AR</span></h2>
+      <p>جاري تجهيز مختبر البرمجة...</p>
+      <div class="boot-bar"><span></span></div>
+    </div>
+
+    <!-- ============ TOP BAR ============ -->
+    <header id="topbar" class="glass-panel topbar" dir="rtl">
+      <div class="brand">
+        <div class="brand-icon"><i data-lucide="bot"></i></div>
+        <div class="brand-text">
+          <h1>كود بوت <span>AR</span></h1>
+          <p>برمج الروبوت في عالمك</p>
+        </div>
+      </div>
+
+      <button id="level-btn" class="level-pill" type="button" title="اختر المستوى" aria-label="اختر المستوى">
+        <span class="level-pill-icon"><i data-lucide="layers"></i></span>
+        <span class="level-pill-text">
+          <small>المستوى <span id="level-number">1</span></small>
+          <strong id="level-title">الخطوات الأولى</strong>
+        </span>
+        <span id="level-stars-mini" class="stars-mini" aria-hidden="true"></span>
+        <i data-lucide="chevron-down" class="chev"></i>
+      </button>
+
+      <div class="topbar-actions">
+        <div id="battery-counter" class="hud-chip battery-chip" title="البطاريات المجمّعة">
+          <span class="battery-icon"><i data-lucide="battery-charging"></i></span>
+          <span class="battery-text"><b id="battery-collected">0</b><small>/</small><span id="battery-total">1</span></span>
+        </div>
+
+        <div class="mode-switch" role="group" aria-label="وضع العرض">
+          <button id="mode-sim" class="mode-btn is-active" data-mode="sim" type="button" title="وضع المحاكاة ثلاثية الأبعاد">
+            <i data-lucide="box"></i><span>محاكاة 3D</span>
+          </button>
+          <button id="mode-ar" class="mode-btn" data-mode="ar" type="button" title="وضع الكاميرا والواقع المعزز">
+            <i data-lucide="camera"></i><span>كاميرا AR</span>
+          </button>
+        </div>
+
+        <a id="download-marker" class="icon-btn" href="./assets/marker-print.png" download="CodeBot-AR-Marker.png" title="تحميل بطاقة الطباعة" aria-label="تحميل بطاقة الطباعة">
+          <i data-lucide="download"></i>
+        </a>
+
+        <button id="mute-btn" class="icon-btn" type="button" title="كتم / تشغيل الصوت" aria-label="كتم أو تشغيل الصوت">
+          <i data-lucide="volume-2"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============ MISSION CARD (desktop) ============ -->
+    <aside id="mission-card" class="glass-panel mission-card" dir="rtl">
+      <div class="mission-head">
+        <span class="mission-icon"><i data-lucide="flag"></i></span>
+        <div>
+          <small>مهمة المستوى <span id="mission-level-number">1</span></small>
+          <strong id="mission-title">الخطوات الأولى</strong>
+        </div>
+      </div>
+      <p id="level-hint" class="mission-hint">أضف أوامر «تحرك للأمام» حتى تصل البطارية!</p>
+      <div class="mission-meta">
+        <span class="meta-pill"><i data-lucide="sparkles"></i> الهدف: <b id="level-par">3</b> كتل</span>
+        <span id="concept-chip" class="meta-pill concept">التنفيذ المتسلسل</span>
+      </div>
+    </aside>
+
+    <!-- ============ SIMULATOR HINT ============ -->
+    <div id="sim-hint" class="sim-hint" dir="rtl">
+      <i data-lucide="hand"></i>
+      <span>اسحب لتدوير المشهد • قرّب بعجلة الفأرة أو بإصبعين • «كاميرا AR» تعرض الساحة على بطاقتك في عالمك</span>
+    </div>
+
+    <!-- ============ WORKSPACE (bottom dock) ============ -->
+    <footer id="workspace" class="workspace" dir="rtl">
+      <div class="glass-panel workspace-inner">
+
+        <!-- Command palette -->
+        <section class="workspace-col palette-col" aria-label="أوامر الحركة">
+          <div class="section-head">
+            <span class="section-title"><i data-lucide="blocks"></i> أوامر الحركة</span>
+            <span id="repeat-mode-chip" class="repeat-mode-chip hidden">
+              <i data-lucide="repeat"></i>
+              <span id="repeat-mode-label">داخل التكرار</span>
+              <button id="close-repeat-btn" type="button" title="إنهاء إضافة الأوامر داخل التكرار">
+                <i data-lucide="check"></i> إنهاء
+              </button>
+            </span>
+          </div>
+
+          <div id="palette" class="palette">
+            <button class="cmd-btn cmd-forward" data-cmd="forward" type="button" aria-label="تحرك للأمام" title="تحرك للأمام — خطوة واحدة">
+              <span class="cmd-icon"><i data-lucide="arrow-up"></i></span>
+              <span class="cmd-text"><strong>تحرك للأمام</strong><small>FORWARD</small></span>
+            </button>
+            <button class="cmd-btn cmd-right" data-cmd="right" type="button" aria-label="دوران لليمين" title="دوران لليمين — 90 درجة">
+              <span class="cmd-icon"><i data-lucide="rotate-cw"></i></span>
+              <span class="cmd-text"><strong>دوران لليمين</strong><small>RIGHT</small></span>
+            </button>
+            <button class="cmd-btn cmd-left" data-cmd="left" type="button" aria-label="دوران لليسار" title="دوران لليسار — 90 درجة">
+              <span class="cmd-icon"><i data-lucide="rotate-ccw"></i></span>
+              <span class="cmd-text"><strong>دوران لليسار</strong><small>LEFT</small></span>
+            </button>
+            <button class="cmd-btn cmd-jump" data-cmd="jump" type="button" aria-label="اقفز" title="اقفز — تقدّم خطوتين فوق الصخرة">
+              <span class="cmd-icon"><i data-lucide="chevrons-up"></i></span>
+              <span class="cmd-text"><strong>اقفز</strong><small>JUMP</small></span>
+            </button>
+            <button class="cmd-btn cmd-repeat" data-cmd="repeat" type="button" aria-label="كرر الأوامر من 2 إلى 5 مرات" title="كرر — كرّر الأوامر من 2 إلى 5 مرات">
+              <span class="cmd-icon"><i data-lucide="repeat"></i></span>
+              <span class="cmd-text"><strong>كرر</strong><small>REPEAT 2-5</small></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Program queue -->
+        <section class="workspace-col program-col" aria-label="برنامجك">
+          <div class="section-head program-head">
+            <span class="section-title"><i data-lucide="terminal"></i> برنامجك</span>
+            <div class="program-stats">
+              <span class="stat-chip"><span id="block-count">0</span> كتلة</span>
+              <span class="stat-chip par"><i data-lucide="target"></i> الهدف <span id="workspace-par">3</span></span>
+              <button id="clear-btn" class="text-btn" type="button" title="مسح كل الكتل">
+                <i data-lucide="trash-2"></i> مسح الكل
+              </button>
+            </div>
+          </div>
+
+          <div id="program-queue" class="program-queue" aria-live="polite">
+            <div class="queue-empty" id="queue-empty">
+              <span class="empty-icon"><i data-lucide="mouse-pointer-click"></i></span>
+              <p>اضغط على أوامر الحركة لبناء برنامجك هنا</p>
+            </div>
+          </div>
+
+          <div class="program-actions">
+            <button id="run-btn" class="run-btn" type="button">
+              <i data-lucide="play"></i>
+              <span id="run-label">تشغيل البرنامج</span>
+            </button>
+            <button id="reset-btn" class="ghost-btn" type="button" title="إعادة الروبوت والبطاريات إلى البداية">
+              <i data-lucide="rotate-ccw"></i>
+              <span>إعادة الضبط</span>
+            </button>
+          </div>
+        </section>
+
+      </div>
+    </footer>
+
+    <!-- ============ LEVEL SELECT MODAL ============ -->
+    <div id="level-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="level-modal-title">
+      <div class="glass-panel modal-card level-modal-card">
+        <button class="modal-close" type="button" data-close-modal="level-modal" aria-label="إغلاق">
+          <i data-lucide="x"></i>
+        </button>
+        <div class="modal-head">
+          <span class="modal-icon"><i data-lucide="map"></i></span>
+          <div>
+            <h2 id="level-modal-title">اختر المستوى</h2>
+            <p>خمس مراحل قصيرة تتدرّج من الخطوات الأولى إلى التحدي النهائي</p>
+          </div>
+        </div>
+        <div id="level-list" class="level-list"></div>
+        <div class="level-legend">
+          <span><i data-lucide="star" class="star-fill"></i> نجومك</span>
+          <span><i data-lucide="lock"></i> يُفتح بإكمال المستوى السابق</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ WIN MODAL ============ -->
+    <div id="win-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="win-title">
+      <div class="glass-panel modal-card win-card">
+        <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
+        <button class="modal-close" type="button" data-close-modal="win-modal" aria-label="إغلاق">
+          <i data-lucide="x"></i>
+        </button>
+        <div class="win-icon"><i data-lucide="party-popper"></i></div>
+        <h2 id="win-title">رائع! أكملت المستوى</h2>
+        <p id="win-message">برمجة ممتازة! لقد وجّهت الروبوت بذكاء.</p>
+        <div id="win-stars" class="win-stars" aria-label="تقييم النجوم">
+          <span class="win-star"><i data-lucide="star"></i></span>
+          <span class="win-star"><i data-lucide="star"></i></span>
+          <span class="win-star"><i data-lucide="star"></i></span>
+        </div>
+        <div class="win-stats">
+          <div class="win-stat"><span>الكتل المستخدمة</span><b id="win-blocks">0</b></div>
+          <div class="win-stat"><span>الحد الأمثل</span><b id="win-par">0</b></div>
+          <div class="win-stat"><span>البطاريات</span><b id="win-batteries">0/0</b></div>
+        </div>
+        <div class="win-actions">
+          <button id="win-next-btn" class="run-btn" type="button">
+            <i data-lucide="arrow-left"></i><span id="win-next-label">المرحلة التالية</span>
+          </button>
+          <button id="win-retry-btn" class="ghost-btn" type="button">
+            <i data-lucide="rotate-ccw"></i><span>إعادة المحاولة</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ TOASTS ============ -->
+    <div id="toast-container" class="toast-container" dir="rtl" aria-live="polite" aria-atomic="false"></div>
+
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
