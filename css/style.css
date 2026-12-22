@@ -560,7 +560,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
   border-radius: 24px;
   background: rgba(2, 6, 23, 0.16);
   box-shadow: 0 0 60px rgba(34, 211, 238, 0.12), inset 0 0 50px rgba(34, 211, 238, 0.06);
-  transition: opacity 0.3s ease, transform 0.35s ease, visibility 0.3s;
+  visibility: visible;
+  transition: opacity 0.3s ease, transform 0.35s ease;
   overflow: hidden;
 }
 .scan-corner {
@@ -621,7 +622,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
   border: 1px solid var(--border-soft);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  transition: opacity 0.3s ease, visibility 0.3s;
+  visibility: visible;
+  transition: opacity 0.3s ease;
 }
 .ar-bottom-hint svg { width: 18px; height: 18px; color: var(--cyan); flex-shrink: 0; }
 .ar-bottom-hint b { color: #f8fafc; }
