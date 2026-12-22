@@ -11,6 +11,7 @@ import {
   GRID_SIZE,
   CELL,
   DIR_VECTORS,
+  cloneGrid,
   countBatteries,
   getLevelById,
   worldX,
@@ -236,6 +237,128 @@ if (window.AFRAME) {
       window.removeEventListener('pointercancel', this.onPointerUp);
     },
   });
+
+  // Transparent shadow-receiving plane so 3D objects cast shadows onto a real table.
+  AFRAME.registerComponent('shadow-catcher', {
+    schema: {
+      width: { type: 'number', default: 6.4 },
+      height: { type: 'number', default: 6.4 },
+      opacity: { type: 'number', default: 0.36 },
+    },
+    init() {
+      const THREE = AFRAME.THREE;
+      const geo = new THREE.PlaneGeometry(this.data.width, this.data.height);
+      const mat = new THREE.ShadowMaterial({ opacity: this.data.opacity });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.receiveShadow = true;
+      this.el.setObject3D('mesh', mesh);
+    },
+    remove() {
+      this.el.removeObject3D('mesh');
+    },
+  });
+
+  // Enables shadow casting on all child meshes inside an entity.
+  AFRAME.registerComponent('cast-shadow-tree', {
+    init() {
+      this.apply = () => {
+        const obj = this.el.object3D;
+        if (!obj) return;
+        obj.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+      };
+      this.el.addEventListener('object3dset', this.apply);
+      this.el.addEventListener('child-attached', () => setTimeout(this.apply, 0));
+      setTimeout(this.apply, 0);
+    },
+  });
+
+  // WebXR hit-test controller for placing the arena onto real-world surfaces.
+  AFRAME.registerComponent('xr-tabletop', {
+    init() {
+      this.hitTestSource = null;
+      this.viewerSpace = null;
+      this.localSpace = null;
+      this.hasHit = false;
+      this.placed = false;
+      this.lastHitPos = new AFRAME.THREE.Vector3();
+      this.lastHitQuat = new AFRAME.THREE.Quaternion();
+      this.reticleEl = null;
+
+      this.onEnterVR = async () => {
+        const scene = this.el;
+        if (!scene.is('ar-mode')) return;
+        const session = scene.renderer?.xr?.getSession?.();
+        if (!session) return;
+        this.reticleEl = document.getElementById('xr-reticle');
+        try {
+          this.viewerSpace = await session.requestReferenceSpace('viewer');
+          this.localSpace = scene.renderer.xr.getReferenceSpace();
+          if (typeof session.requestHitTestSource === 'function') {
+            this.hitTestSource = await session.requestHitTestSource({ space: this.viewerSpace });
+          }
+        } catch (error) {
+          console.warn('WebXR hit-test setup warning', error);
+        }
+      };
+
+      this.onExitVR = () => {
+        if (this.hitTestSource) {
+          try { this.hitTestSource.cancel(); } catch (error) { /* ignore */ }
+        }
+        this.hitTestSource = null;
+        this.viewerSpace = null;
+        this.localSpace = null;
+        this.hasHit = false;
+        if (this.reticleEl?.object3D) this.reticleEl.object3D.visible = false;
+      };
+
+      this.el.addEventListener('enter-vr', this.onEnterVR);
+      this.el.addEventListener('exit-vr', this.onExitVR);
+    },
+
+    tick() {
+      if (this.placed || !this.hitTestSource) return;
+      const frame = this.el.frame;
+      const refSpace = this.el.renderer?.xr?.getReferenceSpace?.() || this.localSpace;
+      if (!frame || !refSpace) return;
+
+      const results = frame.getHitTestResults(this.hitTestSource);
+      const reticle = this.reticleEl || document.getElementById('xr-reticle');
+      if (results && results.length > 0) {
+        const pose = results[0].getPose(refSpace);
+        if (pose) {
+          this.hasHit = true;
+          this.lastHitPos.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z);
+          this.lastHitQuat.set(
+            pose.transform.orientation.x,
+            pose.transform.orientation.y,
+            pose.transform.orientation.z,
+            pose.transform.orientation.w,
+          );
+          if (reticle?.object3D) {
+            reticle.object3D.visible = true;
+            reticle.object3D.position.copy(this.lastHitPos);
+            reticle.object3D.quaternion.copy(this.lastHitQuat);
+          }
+          return;
+        }
+      }
+      this.hasHit = false;
+      if (reticle?.object3D) reticle.object3D.visible = false;
+    },
+
+    remove() {
+      this.onExitVR();
+      this.el.removeEventListener('enter-vr', this.onEnterVR);
+      this.el.removeEventListener('exit-vr', this.onExitVR);
+    },
+  });
 }
 
 /* ========================================================================== */
@@ -258,13 +381,15 @@ function prim(geometryName, geometryParams = '', material = '', extra = {}) {
   return createEntity('a-entity', { geometry, material, ...(extra || {}) });
 }
 
-function createArenaRenderer({ sceneEl, rootEl }) {
+function createArenaRenderer({ sceneEl, rootEl, surfaceMode = 'board' }) {
   const THREE = AFRAME.THREE;
 
   let level = null;
   let robotRoot = null;
   let robotModel = null;
   let robotRing = null;
+  let gridGroup = null;
+  let gridVisible = true;
   let robotAngle = 0;
   let batteryEls = new Map();
   const activeTweens = new Set();
@@ -601,54 +726,115 @@ function createArenaRenderer({ sceneEl, rootEl }) {
     rootEl.innerHTML = '';
 
     const arena = createEntity('a-entity', { class: 'arena-group' });
+    const isTabletop = surfaceMode === 'tabletop';
 
-    // Base plate
-    arena.appendChild(prim(
-      'box',
-      `width: ${GRID_SIZE + 0.56}; height: 0.16; depth: ${GRID_SIZE + 0.56}`,
-      'color: #0b1226; metalness: 0.45; roughness: 0.5; emissive: #0b1226; emissiveIntensity: 0.25',
-      { position: '0 -0.11 0' },
-    ));
+    if (isTabletop) {
+      // Real-world tabletop: transparent floor that only catches soft shadows.
+      arena.appendChild(createEntity('a-entity', {
+        'shadow-catcher': `width: ${GRID_SIZE + 1.4}; height: ${GRID_SIZE + 1.4}; opacity: 0.36`,
+        position: '0 0.002 0',
+      }));
+    } else {
+      // Simulator cyber base plate
+      arena.appendChild(prim(
+        'box',
+        `width: ${GRID_SIZE + 0.56}; height: 0.16; depth: ${GRID_SIZE + 0.56}`,
+        'color: #0b1226; metalness: 0.45; roughness: 0.5; emissive: #0b1226; emissiveIntensity: 0.25',
+        { position: '0 -0.11 0' },
+      ));
 
-    // Neon border strips
-    const stripMat = 'color: #22d3ee; emissive: #22d3ee; emissiveIntensity: 0.9; opacity: 0.7; transparent: true';
-    arena.appendChild(prim('box', 'width: 5.62; height: 0.035; depth: 0.045', stripMat, { position: '0 -0.015 -2.79' }));
-    arena.appendChild(prim('box', 'width: 5.62; height: 0.035; depth: 0.045', stripMat, { position: '0 -0.015 2.79' }));
-    arena.appendChild(prim('box', 'width: 0.045; height: 0.035; depth: 5.62', stripMat, { position: '-2.79 -0.015 0' }));
-    arena.appendChild(prim('box', 'width: 0.045; height: 0.035; depth: 5.62', stripMat, { position: '2.79 -0.015 0' }));
+      // Neon border strips
+      const stripMat = 'color: #22d3ee; emissive: #22d3ee; emissiveIntensity: 0.9; opacity: 0.7; transparent: true';
+      arena.appendChild(prim('box', 'width: 5.62; height: 0.035; depth: 0.045', stripMat, { position: '0 -0.015 -2.79' }));
+      arena.appendChild(prim('box', 'width: 5.62; height: 0.035; depth: 0.045', stripMat, { position: '0 -0.015 2.79' }));
+      arena.appendChild(prim('box', 'width: 0.045; height: 0.035; depth: 5.62', stripMat, { position: '-2.79 -0.015 0' }));
+      arena.appendChild(prim('box', 'width: 0.045; height: 0.035; depth: 5.62', stripMat, { position: '2.79 -0.015 0' }));
+    }
+
+    gridGroup = createEntity('a-entity', { class: 'tabletop-grid', visible: String(gridVisible) });
+    if (isTabletop) {
+      // Subtle outer boundary frame + thin cell rings so the real table shines through.
+      const edgeMat = 'color: #22d3ee; shader: flat; opacity: 0.42; transparent: true';
+      gridGroup.appendChild(prim('box', 'width: 5.08; height: 0.008; depth: 0.025', edgeMat, { position: '0 0.006 -2.53' }));
+      gridGroup.appendChild(prim('box', 'width: 5.08; height: 0.008; depth: 0.025', edgeMat, { position: '0 0.006 2.53' }));
+      gridGroup.appendChild(prim('box', 'width: 0.025; height: 0.008; depth: 5.08', edgeMat, { position: '-2.53 0.006 0' }));
+      gridGroup.appendChild(prim('box', 'width: 0.025; height: 0.008; depth: 5.08', edgeMat, { position: '2.53 0.006 0' }));
+    }
 
     // Tiles + objects
     for (let z = 0; z < GRID_SIZE; z += 1) {
       for (let x = 0; x < GRID_SIZE; x += 1) {
         const cell = level.grid[z][x];
-        const shade = (x + z) % 2 === 0 ? '#13203d' : '#0e172d';
-        arena.appendChild(prim(
-          'box',
-          'width: 0.93; height: 0.1; depth: 0.93',
-          `color: ${shade}; metalness: 0.35; roughness: 0.55; emissive: #0b1226; emissiveIntensity: 0.2`,
-          { position: `${worldX(x)} -0.045 ${worldZ(z)}` },
-        ));
+        if (isTabletop) {
+          // Subtle cell outline ring on the physical table
+          gridGroup.appendChild(prim(
+            'ring',
+            'radiusInner: 0.41; radiusOuter: 0.445; segmentsTheta: 4',
+            'color: #38bdf8; shader: flat; opacity: 0.24; transparent: true',
+            { position: `${worldX(x)} 0.005 ${worldZ(z)}`, rotation: '-90 45 0' },
+          ));
+          // Invisible raycast plane for Free-Build Sandbox tapping
+          arena.appendChild(prim(
+            'plane',
+            'width: 0.96; height: 0.96',
+            'opacity: 0; transparent: true; depthWrite: false',
+            {
+              class: 'cell-hit',
+              'data-cell-x': String(x),
+              'data-cell-z': String(z),
+              position: `${worldX(x)} 0.015 ${worldZ(z)}`,
+              rotation: '-90 0 0',
+            },
+          ));
+        } else {
+          const shade = (x + z) % 2 === 0 ? '#13203d' : '#0e172d';
+          arena.appendChild(prim(
+            'box',
+            'width: 0.93; height: 0.1; depth: 0.93',
+            `color: ${shade}; metalness: 0.35; roughness: 0.55; emissive: #0b1226; emissiveIntensity: 0.2`,
+            { position: `${worldX(x)} -0.045 ${worldZ(z)}` },
+          ));
+        }
 
         if (cell === CELL.WALL) {
-          arena.appendChild(buildWall(x, z));
+          const wall = buildWall(x, z);
+          if (isTabletop) {
+            wall.setAttribute('cast-shadow-tree', '');
+            wall.appendChild(prim('circle', 'radius: 0.48', 'color: #020617; opacity: 0.28; transparent: true', { rotation: '-90 0 0', position: '0 0.004 0' }));
+          }
+          arena.appendChild(wall);
         } else if (cell === CELL.ROCK) {
-          arena.appendChild(buildRock(x, z));
+          const rock = buildRock(x, z);
+          if (isTabletop) {
+            rock.setAttribute('cast-shadow-tree', '');
+            rock.appendChild(prim('circle', 'radius: 0.38', 'color: #020617; opacity: 0.3; transparent: true', { rotation: '-90 0 0', position: '0 0.004 0' }));
+          }
+          arena.appendChild(rock);
         } else if (cell === CELL.BATTERY) {
           const { outer, inner } = buildBattery(x, z);
+          if (isTabletop) outer.setAttribute('cast-shadow-tree', '');
           arena.appendChild(outer);
           batteryEls.set(`${x},${z}`, { outer, inner });
         }
       }
     }
 
+    if (isTabletop) arena.appendChild(gridGroup);
+
     const robot = buildRobot();
     robotRoot = robot.root;
     robotModel = robot.model;
     robotRing = robot.ring;
+    if (isTabletop) robotRoot.setAttribute('cast-shadow-tree', '');
     arena.appendChild(robotRoot);
 
     rootEl.appendChild(arena);
     resetRobotToStart();
+  }
+
+  function setGridVisible(visible) {
+    gridVisible = Boolean(visible);
+    if (gridGroup) gridGroup.setAttribute('visible', String(gridVisible));
   }
 
   function reset(newLevel) {
@@ -773,6 +959,7 @@ function createArenaRenderer({ sceneEl, rootEl }) {
     rotateRobot,
     bumpRobot,
     collectBattery,
+    setGridVisible,
     getLevel: () => level,
     getRobotWorldPosition: () => (robotRoot ? robotRoot.object3D.position.clone() : null),
   };
@@ -787,17 +974,38 @@ const els = {
   bootScreen: $('boot-screen'),
   simScene: $('sim-scene'),
   arScene: $('ar-scene'),
+  xrScene: $('xr-scene'),
   simPane: $('sim-pane'),
   arPane: $('ar-pane'),
+  xrPane: $('xr-pane'),
+  camFallbackVideo: $('cam-fallback-video'),
   simRoot: $('sim-root'),
   arRoot: $('ar-root'),
+  xrRoot: $('xr-root'),
+  xrAnchor: $('xr-anchor'),
+  xrReticle: $('xr-reticle'),
   arTarget: $('ar-target'),
   arOverlay: $('ar-overlay'),
   arStatusText: $('ar-status-text'),
   arIntro: $('ar-intro'),
   introStartBtn: $('intro-start-btn'),
+  introCardBtn: $('intro-card-btn'),
   introSimBtn: $('intro-sim-btn'),
   introHttpsNote: $('intro-https-note'),
+  tabletopControls: $('tabletop-controls'),
+  xrPlaceBtn: $('xr-place-btn'),
+  xrPlaceLabel: $('xr-place-label'),
+  arScaleDown: $('ar-scale-down'),
+  arScaleUp: $('ar-scale-up'),
+  arRotateBtn: $('ar-rotate-btn'),
+  arGridBtn: $('ar-grid-btn'),
+  sandboxToggleBtn: $('sandbox-toggle-btn'),
+  arCardModeBtn: $('ar-card-mode-btn'),
+  sandboxBar: $('sandbox-bar'),
+  workspace: $('workspace'),
+  workspaceToggleBtn: $('workspace-toggle-btn'),
+  workspaceToggleLabel: $('workspace-toggle-label'),
+  workspaceMiniRun: $('workspace-mini-run'),
   simHint: $('sim-hint'),
   levelBtn: $('level-btn'),
   levelNumber: $('level-number'),
@@ -843,6 +1051,15 @@ const els = {
 const state = {
   level: getLevelById(1),
   mode: 'sim',
+  arBackend: 'xr', // 'xr' | 'cam' | 'card'
+  xrSupported: false,
+  xrPlaced: false,
+  tabletopScale: 0.12,
+  tabletopRotationY: 0,
+  gridVisible: true,
+  sandboxActive: false,
+  sandboxTool: 'battery',
+  workspaceCollapsed: false,
   running: false,
   program: [],
   nextId: 1,
@@ -861,9 +1078,15 @@ const sound = new SoundEngine({ muted: state.progress.soundMuted });
 const interpreter = new Interpreter({ stepMs: STEP_MS });
 let simRenderer = null;
 let arRenderer = null;
+let xrRenderer = null;
+let camFallbackStream = null;
 let winModalTimer = null;
 let pendingNextLevelId = null;
 let arStartTimer = null;
+
+function activeArRenderer() {
+  return state.arBackend === 'card' ? arRenderer : xrRenderer;
+}
 
 function saveProgress() {
   try {
@@ -1104,11 +1327,19 @@ function updateRunButton() {
     els.runBtn.innerHTML = '<i data-lucide="square"></i><span id="run-label">إيقاف وإعادة الضبط</span>';
     els.runBtn.setAttribute('aria-label', 'إيقاف تشغيل البرنامج وإعادة الضبط');
     els.runBtn.title = 'إيقاف التنفيذ وإعادة الروبوت إلى البداية';
+    if (els.workspaceMiniRun) {
+      els.workspaceMiniRun.classList.add('is-stop');
+      els.workspaceMiniRun.innerHTML = '<i data-lucide="square"></i><span>إيقاف</span>';
+    }
   } else {
     els.runBtn.classList.remove('is-stop');
     els.runBtn.innerHTML = '<i data-lucide="play"></i><span id="run-label">تشغيل البرنامج</span>';
     els.runBtn.setAttribute('aria-label', 'تشغيل البرنامج');
     els.runBtn.title = 'تشغيل البرنامج';
+    if (els.workspaceMiniRun) {
+      els.workspaceMiniRun.classList.remove('is-stop');
+      els.workspaceMiniRun.innerHTML = '<i data-lucide="play"></i><span>تشغيل</span>';
+    }
   }
   refreshIcons();
 }
@@ -1292,6 +1523,7 @@ function cancelPendingWinModal() {
 function resetArenaVisuals() {
   simRenderer.reset(state.level);
   arRenderer.reset(state.level);
+  xrRenderer?.reset(state.level);
   resetBatteryUI();
   state.lastState = null;
   clearHighlight();
@@ -1301,6 +1533,7 @@ function resetArenaVisuals() {
 function restoreStartVisuals() {
   simRenderer.reset(state.level);
   arRenderer.reset(state.level);
+  xrRenderer?.reset(state.level);
   resetBatteryUI();
   state.lastState = null;
   clearHighlight();
@@ -1384,7 +1617,7 @@ async function handleRunClick() {
   updateRunButton();
   updateEditingLock();
 
-  const renderer = state.mode === 'ar' ? arRenderer : simRenderer;
+  const renderer = state.mode === 'ar' ? activeArRenderer() : simRenderer;
   const levelAtRun = state.level;
 
   const callbacks = {
@@ -1616,8 +1849,35 @@ function clearArStartTimer() {
   }
 }
 
+function stopCamFallback() {
+  if (camFallbackStream) {
+    try { camFallbackStream.getTracks().forEach((t) => t.stop()); } catch (error) { /* ignore */ }
+    camFallbackStream = null;
+  }
+  if (els.camFallbackVideo) {
+    els.camFallbackVideo.srcObject = null;
+    els.camFallbackVideo.classList.add('hidden');
+  }
+}
+
+function stopXrSession() {
+  try {
+    if (els.xrScene?.is?.('ar-mode')) els.xrScene.exitVR();
+  } catch (error) { /* ignore */ }
+  const comp = els.xrScene?.components?.['xr-tabletop'];
+  if (comp) {
+    comp.placed = false;
+    comp.hasHit = false;
+  }
+  state.xrPlaced = false;
+  els.appShell?.classList.remove('is-xr-session');
+  if (els.xrReticle?.object3D) els.xrReticle.object3D.visible = false;
+}
+
 function stopArCamera() {
   clearArStartTimer();
+  stopXrSession();
+  stopCamFallback();
   const system = els.arScene?.systems?.['mindar-image-system'];
   if (system) {
     try {
@@ -1642,6 +1902,67 @@ function stopArCamera() {
   } catch (error) { /* ignore */ }
 }
 
+function updateTabletopUI() {
+  const showControls = state.mode === 'ar' && state.arBackend !== 'card';
+  els.tabletopControls?.classList.toggle('hidden', !showControls);
+  if (els.xrPlaceBtn) {
+    const isXr = state.arBackend === 'xr';
+    els.xrPlaceBtn.classList.toggle('hidden', !isXr);
+    if (els.xrPlaceLabel) {
+      els.xrPlaceLabel.textContent = state.xrPlaced ? 'نقل المكان' : 'ثبّت على الترابيزة';
+    }
+  }
+  els.arGridBtn?.classList.toggle('is-on', state.gridVisible);
+  els.sandboxToggleBtn?.classList.toggle('is-on', state.sandboxActive);
+  els.sandboxBar?.classList.toggle('hidden', !(showControls && state.sandboxActive));
+  if (els.xrRoot?.object3D) {
+    els.xrRoot.object3D.scale.setScalar(state.tabletopScale);
+    els.xrRoot.object3D.rotation.y = state.tabletopRotationY;
+  }
+}
+
+function setWorkspaceCollapsed(collapsed) {
+  state.workspaceCollapsed = Boolean(collapsed);
+  els.workspace?.classList.toggle('is-collapsed', state.workspaceCollapsed);
+  els.appShell?.classList.toggle('is-ws-collapsed', state.workspaceCollapsed);
+  if (els.workspaceToggleBtn) {
+    els.workspaceToggleBtn.setAttribute('aria-expanded', String(!state.workspaceCollapsed));
+  }
+  if (els.workspaceToggleLabel) {
+    els.workspaceToggleLabel.textContent = state.workspaceCollapsed
+      ? 'إظهار لوحة البرمجة'
+      : 'إخفاء اللوحة لرؤية الترابيزة';
+  }
+}
+
+function placeXrArena() {
+  const comp = els.xrScene?.components?.['xr-tabletop'];
+  if (!comp || !els.xrAnchor?.object3D) return false;
+  if (!comp.hasHit) {
+    showToast('وجّه الكاميرا نحو سطح الترابيزة أولاً حتى تظهر حلقة التثبيت الزرقاء.', 'info', 'crosshair', 2600);
+    return false;
+  }
+  comp.placed = true;
+  state.xrPlaced = true;
+  els.xrAnchor.object3D.visible = true;
+  els.xrAnchor.object3D.position.copy(comp.lastHitPos);
+  if (els.xrReticle?.object3D) els.xrReticle.object3D.visible = false;
+  setArOverlay(false, true);
+  updateTabletopUI();
+  sound.battery();
+  showToast('تم تثبيت الروبوت على الترابيزة! تقدر تلفّ حواليه أو تبدأ البرمجة.', 'success', 'sparkles', 3600);
+  return true;
+}
+
+function resetXrPlacement() {
+  const comp = els.xrScene?.components?.['xr-tabletop'];
+  if (comp) comp.placed = false;
+  state.xrPlaced = false;
+  if (els.xrAnchor?.object3D) els.xrAnchor.object3D.visible = false;
+  updateTabletopUI();
+  showToast('وجّه الكاميرا لمكان جديد على الترابيزة ثم اضغط «ثبّت على الترابيزة».', 'info', 'pin', 2600);
+}
+
 function prepareForModeSwitch() {
   abortCurrentRun();
 }
@@ -1654,12 +1975,16 @@ function fallbackToSim(message, icon = 'camera-off') {
   abortCurrentRun();
   stopArCamera();
   state.mode = 'sim';
+  state.sandboxActive = false;
   setModeButtons('sim');
   els.arPane.classList.remove('is-active');
+  els.xrPane?.classList.remove('is-active');
   els.simPane.classList.add('is-active');
   try { els.arScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.xrScene?.pause?.(); } catch (error) { /* ignore */ }
   try { els.simScene.play?.(); } catch (error) { /* ignore */ }
   setArOverlay(false, false);
+  updateTabletopUI();
   resetArenaVisuals();
   window.dispatchEvent(new Event('resize'));
   if (message) showToast(message, 'warning', icon, 5600);
@@ -1670,18 +1995,22 @@ function enterSimMode() {
   prepareForModeSwitch();
   stopArCamera();
   state.mode = 'sim';
+  state.sandboxActive = false;
   setModeButtons('sim');
   els.arPane.classList.remove('is-active');
+  els.xrPane?.classList.remove('is-active');
   els.simPane.classList.add('is-active');
   try { els.arScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.xrScene?.pause?.(); } catch (error) { /* ignore */ }
   try { els.simScene.play?.(); } catch (error) { /* ignore */ }
   setArOverlay(false, false);
+  updateTabletopUI();
   resetArenaVisuals();
   window.dispatchEvent(new Event('resize'));
 }
 
 function startArCamera() {
-  if (state.mode !== 'ar') return;
+  if (state.mode !== 'ar' || state.arBackend !== 'card') return;
   const system = els.arScene?.systems?.['mindar-image-system'];
   if (!system) {
     fallbackToSim('تعذّر تحميل محرك الواقع المعزز. تم الرجوع تلقائياً إلى وضع المحاكاة 3D.', 'camera-off');
@@ -1693,7 +2022,7 @@ function startArCamera() {
     system.start();
     arStartTimer = setTimeout(() => {
       arStartTimer = null;
-      if (state.mode === 'ar' && !state.arReady) {
+      if (state.mode === 'ar' && state.arBackend === 'card' && !state.arReady) {
         fallbackToSim('تأخر تشغيل الكاميرا أو تعذّر قراءة بيانات البطاقة. تم الرجوع تلقائياً إلى وضع المحاكاة 3D.', 'camera-off');
       }
     }, AR_START_TIMEOUT_MS);
@@ -1704,8 +2033,85 @@ function startArCamera() {
   }
 }
 
-function enterArMode() {
-  if (state.mode === 'ar') return;
+async function startCamFallbackMode() {
+  state.arBackend = 'cam';
+  state.xrPlaced = true;
+  els.appShell?.classList.remove('is-xr-session');
+  els.arPane.classList.remove('is-active');
+  els.simPane.classList.remove('is-active');
+  els.xrPane?.classList.add('is-active');
+  try { els.simScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.arScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.xrScene?.play?.(); } catch (error) { /* ignore */ }
+
+  if (els.xrAnchor?.object3D) {
+    els.xrAnchor.object3D.visible = true;
+    els.xrAnchor.object3D.position.set(0, 0, 0);
+  }
+  if (els.xrReticle?.object3D) els.xrReticle.object3D.visible = false;
+  setArOverlay(false, true);
+  updateTabletopUI();
+
+  try {
+    camFallbackStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    if (state.mode !== 'ar' || state.arBackend !== 'cam') {
+      stopCamFallback();
+      return;
+    }
+    if (els.camFallbackVideo) {
+      els.camFallbackVideo.srcObject = camFallbackStream;
+      els.camFallbackVideo.classList.remove('hidden');
+      await els.camFallbackVideo.play().catch(() => {});
+    }
+    state.arReady = true;
+    state.arTracking = true;
+    showToast('اسحب بإصبع واحد لتحريك الساحة على الترابيزة أو بإصبعين لتغيير الحجم.', 'info', 'hand', 4200);
+  } catch (error) {
+    console.warn('Camera fallback failed', error);
+    fallbackToSim('تعذّر فتح الكاميرا. تم الرجوع تلقائياً إلى وضع المحاكاة 3D.', 'camera-off');
+  }
+}
+
+function enterCardArMode() {
+  if (!canUseCameraHere()) {
+    showToast('وضع الكاميرا يحتاج اتصالاً آمناً (HTTPS أو localhost).', 'warning', 'shield-alert', 5000);
+    sound.error();
+    return false;
+  }
+  prepareForModeSwitch();
+  stopArCamera();
+  state.mode = 'ar';
+  state.arBackend = 'card';
+  state.arReady = false;
+  state.arTracking = false;
+  state.sandboxActive = false;
+
+  setModeButtons('ar');
+  els.simPane.classList.remove('is-active');
+  els.xrPane?.classList.remove('is-active');
+  els.arPane.classList.add('is-active');
+  try { els.simScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.xrScene?.pause?.(); } catch (error) { /* ignore */ }
+  try { els.arScene.play?.(); } catch (error) { /* ignore */ }
+
+  resetArenaVisuals();
+  updateTabletopUI();
+  setArOverlay(true, false, 'جاري تشغيل الكاميرا...');
+
+  requestAnimationFrame(() => {
+    window.dispatchEvent(new Event('resize'));
+    startArCamera();
+  });
+  return true;
+}
+
+function enterArMode({ preferredBackend = null } = {}) {
+  if (preferredBackend === 'card') {
+    return enterCardArMode();
+  }
 
   if (!window.isSecureContext) {
     showToast('وضع الكاميرا يحتاج اتصالاً آمناً (HTTPS أو localhost). استمر في وضع المحاكاة 3D.', 'warning', 'shield-alert', 5000);
@@ -1719,23 +2125,44 @@ function enterArMode() {
   }
 
   prepareForModeSwitch();
+  stopArCamera();
   state.mode = 'ar';
   state.arReady = false;
   state.arTracking = false;
+  state.xrPlaced = false;
 
   setModeButtons('ar');
   els.simPane.classList.remove('is-active');
-  els.arPane.classList.add('is-active');
+  els.arPane.classList.remove('is-active');
+  els.xrPane?.classList.add('is-active');
   try { els.simScene.pause?.(); } catch (error) { /* ignore */ }
-  try { els.arScene.play?.(); } catch (error) { /* ignore */ }
+  try { els.arScene.pause?.(); } catch (error) { /* ignore */ }
+  try { els.xrScene?.play?.(); } catch (error) { /* ignore */ }
 
   resetArenaVisuals();
-  setArOverlay(true, false, 'جاري تشغيل الكاميرا...');
 
-  requestAnimationFrame(() => {
-    window.dispatchEvent(new Event('resize'));
-    startArCamera();
-  });
+  // Prefer native WebXR tabletop hit-test when supported (Android Chrome/Edge)
+  if (state.xrSupported && els.xrScene && typeof els.xrScene.enterAR === 'function') {
+    state.arBackend = 'xr';
+    els.appShell?.classList.add('is-xr-session');
+    if (els.xrAnchor?.object3D) els.xrAnchor.object3D.visible = false;
+    setArOverlay(false, false);
+    updateTabletopUI();
+
+    els.xrScene.enterAR().then(() => {
+      state.arReady = true;
+      showToast('حرّك الموبايل ببطء نحو الترابيزة ثم اضغط «ثبّت على الترابيزة».', 'info', 'crosshair', 4200);
+    }).catch((error) => {
+      console.warn('WebXR enterAR failed, switching to camera tabletop fallback', error);
+      if (state.mode === 'ar') {
+        startCamFallbackMode();
+      }
+    });
+    return true;
+  }
+
+  // Fallback for browsers without WebXR (e.g. iOS Safari or desktop)
+  startCamFallbackMode();
   return true;
 }
 
@@ -1960,11 +2387,200 @@ function bindEvents() {
     closeArIntro();
     enterArMode();
   });
+  els.introCardBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    if (!canUseCameraHere()) {
+      els.introHttpsNote?.classList.remove('hidden');
+      showToast('الكاميرا على الموبايل تحتاج رابط https آمن.', 'warning', 'shield-alert', 4200);
+      sound.error();
+      return;
+    }
+    closeArIntro();
+    enterArMode({ preferredBackend: 'card' });
+  });
   els.introSimBtn?.addEventListener('click', () => {
     sound.unlock();
     sound.click();
     closeArIntro();
     enterSimMode();
+  });
+
+  // Tabletop AR controls
+  els.xrPlaceBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    if (state.xrPlaced) resetXrPlacement();
+    else placeXrArena();
+  });
+  els.arScaleUp?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    state.tabletopScale = Math.min(0.28, Number((state.tabletopScale + 0.025).toFixed(3)));
+    updateTabletopUI();
+  });
+  els.arScaleDown?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    state.tabletopScale = Math.max(0.05, Number((state.tabletopScale - 0.025).toFixed(3)));
+    updateTabletopUI();
+  });
+  els.arRotateBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    state.tabletopRotationY += Math.PI / 4;
+    updateTabletopUI();
+  });
+  els.arGridBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    state.gridVisible = !state.gridVisible;
+    xrRenderer?.setGridVisible(state.gridVisible);
+    arRenderer?.setGridVisible(state.gridVisible);
+    updateTabletopUI();
+  });
+  els.arCardModeBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    enterArMode({ preferredBackend: 'card' });
+  });
+
+  // Sandbox ("ترابيزتي") free-build mode
+  function ensureEditableLevel() {
+    if (state.level.isCustomTabletop) return;
+    state.level = {
+      ...state.level,
+      isCustomTabletop: true,
+      grid: cloneGrid(state.level.grid),
+      start: { ...state.level.start },
+    };
+  }
+
+  function applySandboxTool(x, z) {
+    if (state.running) return;
+    ensureEditableLevel();
+    const isStart = state.level.start.x === x && state.level.start.z === z;
+    if (state.sandboxTool === 'robot') {
+      state.level.grid[z][x] = CELL.EMPTY;
+      state.level.start = { x, z, dir: (isStart ? (state.level.start.dir + 1) % 4 : state.level.start.dir) };
+    } else if (state.sandboxTool === 'erase') {
+      if (!isStart) state.level.grid[z][x] = CELL.EMPTY;
+    } else if (!isStart) {
+      const map = { battery: CELL.BATTERY, rock: CELL.ROCK, wall: CELL.WALL };
+      state.level.grid[z][x] = map[state.sandboxTool] ?? CELL.EMPTY;
+    }
+    sound.click();
+    resetArenaVisuals();
+  }
+
+  els.sandboxToggleBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    state.sandboxActive = !state.sandboxActive;
+    updateTabletopUI();
+    if (state.sandboxActive) {
+      showToast('اضغط على أي مكان فوق الترابيزة لإضافة بطاريات أو عقبات!', 'info', 'wand-2', 3200);
+    }
+  });
+
+  els.sandboxBar?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.sb-tool');
+    if (!btn) return;
+    sound.unlock();
+    sound.click();
+    state.sandboxTool = btn.dataset.tool || 'battery';
+    els.sandboxBar.querySelectorAll('.sb-tool').forEach((el) => el.classList.toggle('is-active', el === btn));
+  });
+
+  // Tabletop canvas interactions: tap to place in XR, tap cell in Sandbox, drag/pinch in Camera fallback
+  const xrPointers = new Map();
+  let xrLastPinch = null;
+  let xrDragMoved = false;
+
+  els.xrPane?.addEventListener('pointerdown', (event) => {
+    if (state.mode !== 'ar' || state.arBackend === 'card') return;
+    if (event.target.closest('#topbar, #workspace, #tabletop-controls, .modal-overlay')) return;
+    xrPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    xrDragMoved = false;
+    if (xrPointers.size === 2) {
+      const pts = Array.from(xrPointers.values());
+      xrLastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+
+  els.xrPane?.addEventListener('pointermove', (event) => {
+    if (state.mode !== 'ar' || state.arBackend !== 'cam' || !xrPointers.has(event.pointerId)) return;
+    const prev = xrPointers.get(event.pointerId);
+    const dx = event.clientX - prev.x;
+    const dy = event.clientY - prev.y;
+    if (Math.hypot(dx, dy) > 4) xrDragMoved = true;
+    xrPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (xrPointers.size === 1 && els.xrAnchor?.object3D) {
+      els.xrAnchor.object3D.position.x += dx * 0.0028;
+      els.xrAnchor.object3D.position.z += dy * 0.0028;
+    } else if (xrPointers.size >= 2) {
+      const pts = Array.from(xrPointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (xrLastPinch && dist > 0) {
+        state.tabletopScale = Math.min(0.28, Math.max(0.05, state.tabletopScale * (dist / xrLastPinch)));
+        updateTabletopUI();
+      }
+      xrLastPinch = dist;
+    }
+  });
+
+  const endXrPointer = (event) => {
+    const wasTracked = xrPointers.has(event.pointerId);
+    xrPointers.delete(event.pointerId);
+    if (xrPointers.size < 2) xrLastPinch = null;
+    if (!wasTracked || xrDragMoved || state.mode !== 'ar') return;
+
+    if (state.arBackend === 'xr' && !state.xrPlaced) {
+      placeXrArena();
+      return;
+    }
+    if (state.sandboxActive && els.xrScene?.camera && els.xrRoot?.object3D) {
+      const THREE = AFRAME.THREE;
+      const rect = els.xrPane.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, els.xrScene.camera);
+      const hitTargets = [];
+      els.xrRoot.querySelectorAll('.cell-hit').forEach((el) => {
+        if (el.object3D) hitTargets.push(el.object3D);
+      });
+      const hits = raycaster.intersectObjects(hitTargets, true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj && !obj.el) obj = obj.parent;
+        const hitEl = obj?.el;
+        if (hitEl?.dataset?.cellX != null && hitEl?.dataset?.cellZ != null) {
+          applySandboxTool(Number(hitEl.dataset.cellX), Number(hitEl.dataset.cellZ));
+        }
+      }
+    }
+  };
+  els.xrPane?.addEventListener('pointerup', endXrPointer);
+  els.xrPane?.addEventListener('pointercancel', endXrPointer);
+
+  // Mobile workspace collapse toggle + mini run button
+  els.workspaceToggleBtn?.addEventListener('click', () => {
+    sound.unlock();
+    sound.click();
+    setWorkspaceCollapsed(!state.workspaceCollapsed);
+    refreshIcons();
+  });
+  els.workspaceMiniRun?.addEventListener('click', () => {
+    handleRunClick();
+  });
+
+  // Sync mobile viewport on Android address bar / keyboard changes
+  window.visualViewport?.addEventListener('resize', () => {
+    window.dispatchEvent(new Event('resize'));
   });
 
   // Unlock Web Audio on first user gesture
@@ -2012,8 +2628,18 @@ function init() {
     return;
   }
 
-  simRenderer = createArenaRenderer({ sceneEl: els.simScene, rootEl: els.simRoot });
-  arRenderer = createArenaRenderer({ sceneEl: els.arScene, rootEl: els.arRoot });
+  simRenderer = createArenaRenderer({ sceneEl: els.simScene, rootEl: els.simRoot, surfaceMode: 'board' });
+  arRenderer = createArenaRenderer({ sceneEl: els.arScene, rootEl: els.arRoot, surfaceMode: 'tabletop' });
+  if (els.xrScene && els.xrRoot) {
+    els.xrScene.setAttribute('xr-tabletop', '');
+    xrRenderer = createArenaRenderer({ sceneEl: els.xrScene, rootEl: els.xrRoot, surfaceMode: 'tabletop' });
+  }
+
+  if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
+    navigator.xr.isSessionSupported('immersive-ar')
+      .then((supported) => { state.xrSupported = Boolean(supported); })
+      .catch(() => { state.xrSupported = false; });
+  }
 
   bindEvents();
 
@@ -2021,6 +2647,7 @@ function init() {
   updateMuteButton();
   setModeButtons('sim');
   setArOverlay(false, false);
+  updateTabletopUI();
   renderLevelHeader();
   renderQueue();
   resetArenaVisuals();
@@ -2035,6 +2662,10 @@ function init() {
     getState: () => ({
       levelId: state.level.id,
       mode: state.mode,
+      arBackend: state.arBackend,
+      xrSupported: state.xrSupported,
+      xrPlaced: state.xrPlaced,
+      sandboxActive: state.sandboxActive,
       running: state.running,
       program: JSON.parse(JSON.stringify(state.program)),
       openRepeatIds: [...state.openRepeatIds],

@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050816" />
   <title>كود بوت AR | برمج الروبوت في عالمك</title>
   <meta name="description" content="كود بوت AR — لعبة تعليمية تفاعلية لتعليم أساسيات البرمجة عبر توجيه روبوت ثلاثي الأبعاد داخل عالم واقع معزز على بطاقة مطبوعة." />
@@ -105,7 +105,7 @@
         </a-scene>
       </div>
 
-      <!-- AR scene (MindAR) -->
+      <!-- AR scene (MindAR — optional printed card mode) -->
       <div id="ar-pane" class="scene-pane">
         <a-scene
           id="ar-scene"
@@ -118,13 +118,50 @@
           device-orientation-permission-ui="enabled: false"
         >
           <a-camera position="0 0 0" look-controls="enabled: false" wasd-controls="enabled: false"></a-camera>
-          <a-light type="ambient" color="#ffffff" intensity="0.85"></a-light>
+          <a-light type="ambient" color="#ffffff" intensity="0.9"></a-light>
           <a-light type="directional" color="#ffffff" intensity="1.35" position="1 2 2"></a-light>
           <a-light type="point" color="#22d3ee" intensity="0.5" position="0.8 0.6 0.8"></a-light>
 
           <!-- MindAR target anchor; inner root lays the arena flat on the card -->
           <a-entity id="ar-target" mindar-image-target="targetIndex: 0">
             <a-entity id="ar-root" rotation="90 0 0" scale="0.155 0.155 0.155"></a-entity>
+          </a-entity>
+        </a-scene>
+      </div>
+
+      <!-- Markerless Tabletop AR scene (WebXR hit-test + camera fallback) -->
+      <div id="xr-pane" class="scene-pane">
+        <video id="cam-fallback-video" class="cam-fallback-video hidden" autoplay playsinline muted></video>
+        <a-scene
+          id="xr-scene"
+          embedded
+          color-space="sRGB"
+          renderer="antialias: true; alpha: true; colorManagement: true; physicallyCorrectLights: true"
+          shadow="type: pcfsoft"
+          webxr="optionalFeatures: hit-test,local-floor,dom-overlay; overlayElement: #app;"
+          loading-screen="enabled: false"
+          vr-mode-ui="enabled: false"
+          device-orientation-permission-ui="enabled: false"
+        >
+          <a-camera id="xr-camera" position="0 1.25 1.05" rotation="-40 0 0" look-controls="enabled: false" wasd-controls="enabled: false"></a-camera>
+          <a-light type="hemisphere" color="#e0f2fe" groundColor="#475569" intensity="0.85"></a-light>
+          <a-light
+            type="directional"
+            color="#ffffff"
+            intensity="1.35"
+            position="1.4 3.2 1.8"
+            light="castShadow: true; shadowMapWidth: 1024; shadowMapHeight: 1024; shadowCameraLeft: -1.8; shadowCameraRight: 1.8; shadowCameraTop: 1.8; shadowCameraBottom: -1.8; shadowCameraNear: 0.2; shadowCameraFar: 8; shadowBias: -0.0008"
+          ></a-light>
+
+          <!-- Surface placement reticle (WebXR hit-test) -->
+          <a-entity id="xr-reticle" visible="false">
+            <a-ring radius-inner="0.09" radius-outer="0.125" rotation="-90 0 0" material="color: #22d3ee; shader: flat; opacity: 0.9; transparent: true"></a-ring>
+            <a-ring radius-inner="0.02" radius-outer="0.032" rotation="-90 0 0" material="color: #38bdf8; shader: flat; opacity: 0.95; transparent: true"></a-ring>
+          </a-entity>
+
+          <!-- Tabletop anchor root -->
+          <a-entity id="xr-anchor" position="0 0 0" visible="true">
+            <a-entity id="xr-root" scale="0.12 0.12 0.12"></a-entity>
           </a-entity>
         </a-scene>
       </div>
@@ -156,41 +193,41 @@
         <div class="intro-aurora" aria-hidden="true"></div>
 
         <div class="intro-head">
-          <span class="intro-badge"><i data-lucide="sparkles"></i> واقع معزز حقيقي على مكتبك</span>
-          <h2 id="ar-intro-title">شوف الروبوت <span>قدامك في عالمك!</span></h2>
-          <p>كاميرا موبايلك هتصوّر مكانك، وكود بوت هينزل يعيش فوق <b>بطاقة كود بوت</b>: قرّب الموبايل من البطاقة، اتجوّل حواليها، وشوف الساحة والروبوت من كل زاوية وإنت بتلعب.</p>
+          <span class="intro-badge"><i data-lucide="sparkles"></i> واقع معزز حقيقي على ترابيزتك</span>
+          <h2 id="ar-intro-title">نزّل الروبوت <span>على ترابيزة أوضتك!</span></h2>
+          <p>افتح الكاميرا على أي ترابيزة أو مكتب بدون بطاقة: ثبّت الروبوت والبطاريات على السطح الحقيقي، لفّ حواليهم وشغّل برنامجك قدامك.</p>
         </div>
 
         <div class="intro-steps" aria-label="خطوات تجربة الواقع المعزز">
           <div class="intro-step">
             <span class="step-num">1</span>
-            <span class="step-icon icon-amber"><i data-lucide="printer"></i></span>
-            <strong>اطبع البطاقة</strong>
-            <small>أو اعرضها على شاشة تانية</small>
+            <span class="step-icon icon-amber"><i data-lucide="scan"></i></span>
+            <strong>وجّه للترابيزة</strong>
+            <small>حرّك الموبايل ببطء</small>
           </div>
           <div class="intro-step">
             <span class="step-num">2</span>
-            <span class="step-icon icon-cyan"><i data-lucide="scan-line"></i></span>
-            <strong>وجّه الكاميرا</strong>
-            <small>نحو البطاقة على المكتب</small>
+            <span class="step-icon icon-cyan"><i data-lucide="crosshair"></i></span>
+            <strong>اضغط للتثبيت</strong>
+            <small>تظهر العناصر عالسطح</small>
           </div>
           <div class="intro-step">
             <span class="step-num">3</span>
             <span class="step-icon icon-violet"><i data-lucide="bot"></i></span>
             <strong>برمج واتجوّل</strong>
-            <small>الروبوت يتحرّك قدامك</small>
+            <small>شوفه يتحرك قدامك</small>
           </div>
         </div>
 
         <div class="intro-marker-row">
           <img src="./assets/marker-print.png" alt="بطاقة CodeBot AR المطبوعة" class="intro-marker-thumb" width="54" height="72" loading="lazy" />
           <div class="intro-marker-text">
-            <strong>بطاقة كود بوت AR</strong>
-            <span>اطبعها بحجم A5 أو أكبر • بدون طيّ أو انعكاس • ثبّتها على المكتب</span>
+            <strong>أو وضع البطاقة المطبوعة (اختياري)</strong>
+            <span>لو حابب تتبّع على بطاقة CodeBot — <a href="./assets/marker-print.png" download="CodeBot-AR-Marker.png" class="intro-inline-link">حمّل البطاقة</a></span>
           </div>
-          <a href="./assets/marker-print.png" download="CodeBot-AR-Marker.png" class="intro-download-btn" title="تحميل بطاقة الطباعة" aria-label="تحميل بطاقة الطباعة">
-            <i data-lucide="download"></i><span>حمّل البطاقة</span>
-          </a>
+          <button id="intro-card-btn" type="button" class="intro-download-btn" title="تشغيل وضع البطاقة المطبوعة">
+            <i data-lucide="qr-code"></i><span>بالبطاقة</span>
+          </button>
         </div>
 
         <p id="intro-https-note" class="intro-https-note hidden" role="alert">
@@ -296,7 +333,54 @@
 
     <!-- ============ WORKSPACE (bottom dock) ============ -->
     <footer id="workspace" class="workspace" dir="rtl">
+      <!-- ============ TABLETOP AR CONTROLS & SANDBOX BAR ============ -->
+      <div id="tabletop-controls" class="tabletop-controls hidden">
+        <div class="tabletop-pill glass-panel">
+          <button id="xr-place-btn" class="tt-btn tt-primary hidden" type="button" title="ثبّت الساحة على الترابيزة">
+            <i data-lucide="pin"></i><span id="xr-place-label">ثبّت هنا</span>
+          </button>
+          <button id="ar-scale-down" class="tt-btn" type="button" title="تصغير الحجم" aria-label="تصغير الحجم">
+            <i data-lucide="zoom-out"></i>
+          </button>
+          <button id="ar-scale-up" class="tt-btn" type="button" title="تكبير الحجم" aria-label="تكبير الحجم">
+            <i data-lucide="zoom-in"></i>
+          </button>
+          <button id="ar-rotate-btn" class="tt-btn" type="button" title="تدوير 45°" aria-label="تدوير الساحة">
+            <i data-lucide="rotate-cw"></i>
+          </button>
+          <button id="ar-grid-btn" class="tt-btn is-on" type="button" title="إظهار أو إخفاء حدود الشبكة">
+            <i data-lucide="grid-3x3"></i><span>الشبكة</span>
+          </button>
+          <button id="sandbox-toggle-btn" class="tt-btn" type="button" title="أضف بطاريات وعقبات بنفسك على الترابيزة">
+            <i data-lucide="wand-2"></i><span>ترابيزتي</span>
+          </button>
+          <button id="ar-card-mode-btn" class="tt-btn" type="button" title="التبديل لوضع البطاقة المطبوعة">
+            <i data-lucide="qr-code"></i><span>بطاقة</span>
+          </button>
+        </div>
+
+        <div id="sandbox-bar" class="sandbox-bar glass-panel hidden" aria-label="أدوات البناء الحر على الترابيزة">
+          <span class="sandbox-hint">اضغط على أي مكان فوق الترابيزة لوضع:</span>
+          <div class="sandbox-tools">
+            <button class="sb-tool is-active" data-tool="battery" type="button"><i data-lucide="battery-charging"></i><span>بطارية</span></button>
+            <button class="sb-tool" data-tool="rock" type="button"><i data-lucide="mountain"></i><span>صخرة</span></button>
+            <button class="sb-tool" data-tool="wall" type="button"><i data-lucide="brick-wall"></i><span>جدار</span></button>
+            <button class="sb-tool" data-tool="robot" type="button"><i data-lucide="bot"></i><span>الروبوت</span></button>
+            <button class="sb-tool" data-tool="erase" type="button"><i data-lucide="eraser"></i><span>مسح</span></button>
+          </div>
+        </div>
+      </div>
+
       <div class="glass-panel workspace-inner">
+        <div class="workspace-mobile-bar">
+          <button id="workspace-toggle-btn" class="ws-toggle-btn" type="button" aria-expanded="true" title="طي أو توسيع لوحة البرمجة لرؤية الترابيزة">
+            <i data-lucide="chevron-down"></i>
+            <span id="workspace-toggle-label">إخفاء اللوحة لرؤية الترابيزة</span>
+          </button>
+          <button id="workspace-mini-run" class="ws-mini-run" type="button">
+            <i data-lucide="play"></i><span>تشغيل</span>
+          </button>
+        </div>
 
         <!-- Command palette -->
         <section class="workspace-col palette-col" aria-label="أوامر الحركة">
