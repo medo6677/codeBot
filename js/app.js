@@ -292,7 +292,6 @@ if (window.AFRAME) {
 
       this.onEnterVR = async () => {
         const scene = this.el;
-        if (!scene.is('ar-mode')) return;
         const session = scene.renderer?.xr?.getSession?.();
         if (!session) return;
         this.reticleEl = document.getElementById('xr-reticle');
@@ -1870,6 +1869,8 @@ function stopXrSession() {
     comp.hasHit = false;
   }
   state.xrPlaced = false;
+  document.documentElement.classList.remove('is-xr-session');
+  document.body.classList.remove('is-xr-session');
   els.appShell?.classList.remove('is-xr-session');
   if (els.xrReticle?.object3D) els.xrReticle.object3D.visible = false;
 }
@@ -1909,7 +1910,7 @@ function updateTabletopUI() {
     const isXr = state.arBackend === 'xr';
     els.xrPlaceBtn.classList.toggle('hidden', !isXr);
     if (els.xrPlaceLabel) {
-      els.xrPlaceLabel.textContent = state.xrPlaced ? 'نقل المكان' : 'ثبّت على الترابيزة';
+      els.xrPlaceLabel.textContent = state.xrPlaced ? 'نقل المكان' : 'ثبّت هنا';
     }
   }
   els.arGridBtn?.classList.toggle('is-on', state.gridVisible);
@@ -1931,7 +1932,7 @@ function setWorkspaceCollapsed(collapsed) {
   if (els.workspaceToggleLabel) {
     els.workspaceToggleLabel.textContent = state.workspaceCollapsed
       ? 'إظهار لوحة البرمجة'
-      : 'إخفاء اللوحة لرؤية الترابيزة';
+      : 'إخفاء اللوحة لرؤية الكاميرا';
   }
 }
 
@@ -1939,7 +1940,7 @@ function placeXrArena() {
   const comp = els.xrScene?.components?.['xr-tabletop'];
   if (!comp || !els.xrAnchor?.object3D) return false;
   if (!comp.hasHit) {
-    showToast('وجّه الكاميرا نحو سطح الترابيزة أولاً حتى تظهر حلقة التثبيت الزرقاء.', 'info', 'crosshair', 2600);
+    showToast('وجّه الكاميرا نحو أي سطح حولك أولاً حتى تظهر حلقة التثبيت الزرقاء.', 'info', 'crosshair', 2600);
     return false;
   }
   comp.placed = true;
@@ -1950,7 +1951,7 @@ function placeXrArena() {
   setArOverlay(false, true);
   updateTabletopUI();
   sound.battery();
-  showToast('تم تثبيت الروبوت على الترابيزة! تقدر تلفّ حواليه أو تبدأ البرمجة.', 'success', 'sparkles', 3600);
+  showToast('تم التثبيت في مكانك! تقدر تلفّ حول الروبوت أو تبدأ البرمجة.', 'success', 'sparkles', 3600);
   return true;
 }
 
@@ -1960,7 +1961,7 @@ function resetXrPlacement() {
   state.xrPlaced = false;
   if (els.xrAnchor?.object3D) els.xrAnchor.object3D.visible = false;
   updateTabletopUI();
-  showToast('وجّه الكاميرا لمكان جديد على الترابيزة ثم اضغط «ثبّت على الترابيزة».', 'info', 'pin', 2600);
+  showToast('وجّه الكاميرا لمكان جديد ثم اضغط «ثبّت هنا».', 'info', 'pin', 2600);
 }
 
 function prepareForModeSwitch() {
@@ -2068,7 +2069,7 @@ async function startCamFallbackMode() {
     }
     state.arReady = true;
     state.arTracking = true;
-    showToast('اسحب بإصبع واحد لتحريك الساحة على الترابيزة أو بإصبعين لتغيير الحجم.', 'info', 'hand', 4200);
+    showToast('اسحب بإصبع واحد لتحريك العناصر في المشهد أو بإصبعين لتغيير الحجم.', 'info', 'hand', 4200);
   } catch (error) {
     console.warn('Camera fallback failed', error);
     fallbackToSim('تعذّر فتح الكاميرا. تم الرجوع تلقائياً إلى وضع المحاكاة 3D.', 'camera-off');
@@ -2144,6 +2145,8 @@ function enterArMode({ preferredBackend = null } = {}) {
   // Prefer native WebXR tabletop hit-test when supported (Android Chrome/Edge)
   if (state.xrSupported && els.xrScene && typeof els.xrScene.enterAR === 'function') {
     state.arBackend = 'xr';
+    document.documentElement.classList.add('is-xr-session');
+    document.body.classList.add('is-xr-session');
     els.appShell?.classList.add('is-xr-session');
     if (els.xrAnchor?.object3D) els.xrAnchor.object3D.visible = false;
     setArOverlay(false, false);
@@ -2151,7 +2154,7 @@ function enterArMode({ preferredBackend = null } = {}) {
 
     els.xrScene.enterAR().then(() => {
       state.arReady = true;
-      showToast('حرّك الموبايل ببطء نحو الترابيزة ثم اضغط «ثبّت على الترابيزة».', 'info', 'crosshair', 4200);
+      showToast('وجّه الكاميرا ببطء لأي سطح حولك ثم اضغط «ثبّت هنا».', 'info', 'crosshair', 4200);
     }).catch((error) => {
       console.warn('WebXR enterAR failed, switching to camera tabletop fallback', error);
       if (state.mode === 'ar') {
@@ -2479,7 +2482,7 @@ function bindEvents() {
     state.sandboxActive = !state.sandboxActive;
     updateTabletopUI();
     if (state.sandboxActive) {
-      showToast('اضغط على أي مكان فوق الترابيزة لإضافة بطاريات أو عقبات!', 'info', 'wand-2', 3200);
+      showToast('اضغط على أي مكان قدام الكاميرا لإضافة بطاريات أو عقبات!', 'info', 'wand-2', 3200);
     }
   });
 

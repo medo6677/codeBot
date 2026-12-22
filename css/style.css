@@ -82,6 +82,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
     radial-gradient(1000px 600px at 10% 110%, rgba(168, 85, 247, 0.14), transparent 60%),
     var(--bg-deep);
 }
+html.is-xr-session,
+body.is-xr-session,
 .app-shell.is-xr-session,
 .app-shell.is-xr-session #scene-layer {
   background: transparent !important;

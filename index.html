@@ -193,29 +193,29 @@
         <div class="intro-aurora" aria-hidden="true"></div>
 
         <div class="intro-head">
-          <span class="intro-badge"><i data-lucide="sparkles"></i> واقع معزز حقيقي على ترابيزتك</span>
-          <h2 id="ar-intro-title">نزّل الروبوت <span>على ترابيزة أوضتك!</span></h2>
-          <p>افتح الكاميرا على أي ترابيزة أو مكتب بدون بطاقة: ثبّت الروبوت والبطاريات على السطح الحقيقي، لفّ حواليهم وشغّل برنامجك قدامك.</p>
+          <span class="intro-badge"><i data-lucide="sparkles"></i> واقع معزز حقيقي في أي مكان</span>
+          <h2 id="ar-intro-title">نزّل الروبوت <span>في عالمك الحقيقي!</span></h2>
+          <p>افتح الكاميرا ووجّهها لأي سطح قدامك (الأرض، المكتب، السرير أو أي مكان): ثبّت الروبوت والعناصر على اللي الكاميرا شايفاه، لفّ حواليهم وشغّل برنامجك.</p>
         </div>
 
         <div class="intro-steps" aria-label="خطوات تجربة الواقع المعزز">
           <div class="intro-step">
             <span class="step-num">1</span>
             <span class="step-icon icon-amber"><i data-lucide="scan"></i></span>
-            <strong>وجّه للترابيزة</strong>
-            <small>حرّك الموبايل ببطء</small>
+            <strong>وجّه الكاميرا</strong>
+            <small>لأي سطح حولك</small>
           </div>
           <div class="intro-step">
             <span class="step-num">2</span>
             <span class="step-icon icon-cyan"><i data-lucide="crosshair"></i></span>
             <strong>اضغط للتثبيت</strong>
-            <small>تظهر العناصر عالسطح</small>
+            <small>يظهر قدامك مباشرة</small>
           </div>
           <div class="intro-step">
             <span class="step-num">3</span>
             <span class="step-icon icon-violet"><i data-lucide="bot"></i></span>
             <strong>برمج واتجوّل</strong>
-            <small>شوفه يتحرك قدامك</small>
+            <small>يمشي في مكانك الحقيقي</small>
           </div>
         </div>
 
@@ -336,7 +336,7 @@
       <!-- ============ TABLETOP AR CONTROLS & SANDBOX BAR ============ -->
       <div id="tabletop-controls" class="tabletop-controls hidden">
         <div class="tabletop-pill glass-panel">
-          <button id="xr-place-btn" class="tt-btn tt-primary hidden" type="button" title="ثبّت الساحة على الترابيزة">
+          <button id="xr-place-btn" class="tt-btn tt-primary hidden" type="button" title="ثبّت الروبوت على السطح اللي قدام الكاميرا">
             <i data-lucide="pin"></i><span id="xr-place-label">ثبّت هنا</span>
           </button>
           <button id="ar-scale-down" class="tt-btn" type="button" title="تصغير الحجم" aria-label="تصغير الحجم">
@@ -351,16 +351,16 @@
           <button id="ar-grid-btn" class="tt-btn is-on" type="button" title="إظهار أو إخفاء حدود الشبكة">
             <i data-lucide="grid-3x3"></i><span>الشبكة</span>
           </button>
-          <button id="sandbox-toggle-btn" class="tt-btn" type="button" title="أضف بطاريات وعقبات بنفسك على الترابيزة">
-            <i data-lucide="wand-2"></i><span>ترابيزتي</span>
+          <button id="sandbox-toggle-btn" class="tt-btn" type="button" title="أضف بطاريات وعقبات بنفسك في المكان">
+            <i data-lucide="wand-2"></i><span>بناء حر</span>
           </button>
           <button id="ar-card-mode-btn" class="tt-btn" type="button" title="التبديل لوضع البطاقة المطبوعة">
             <i data-lucide="qr-code"></i><span>بطاقة</span>
           </button>
         </div>
 
-        <div id="sandbox-bar" class="sandbox-bar glass-panel hidden" aria-label="أدوات البناء الحر على الترابيزة">
-          <span class="sandbox-hint">اضغط على أي مكان فوق الترابيزة لوضع:</span>
+        <div id="sandbox-bar" class="sandbox-bar glass-panel hidden" aria-label="أدوات البناء الحر في الواقع المعزز">
+          <span class="sandbox-hint">اضغط في المكان اللي قدامك لوضع:</span>
           <div class="sandbox-tools">
             <button class="sb-tool is-active" data-tool="battery" type="button"><i data-lucide="battery-charging"></i><span>بطارية</span></button>
             <button class="sb-tool" data-tool="rock" type="button"><i data-lucide="mountain"></i><span>صخرة</span></button>
@@ -373,9 +373,9 @@
 
       <div class="glass-panel workspace-inner">
         <div class="workspace-mobile-bar">
-          <button id="workspace-toggle-btn" class="ws-toggle-btn" type="button" aria-expanded="true" title="طي أو توسيع لوحة البرمجة لرؤية الترابيزة">
+          <button id="workspace-toggle-btn" class="ws-toggle-btn" type="button" aria-expanded="true" title="طي أو توسيع لوحة البرمجة لرؤية الكاميرا">
             <i data-lucide="chevron-down"></i>
-            <span id="workspace-toggle-label">إخفاء اللوحة لرؤية الترابيزة</span>
+            <span id="workspace-toggle-label">إخفاء اللوحة لرؤية الكاميرا</span>
           </button>
           <button id="workspace-mini-run" class="ws-mini-run" type="button">
             <i data-lucide="play"></i><span>تشغيل</span>
